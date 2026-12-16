@@ -37,17 +37,16 @@ From this repo:
 ./install.sh
 ```
 
-From a remote host with static file access (one command in a fresh WSL):
+In a fresh WSL, clone first, then install (upgrade = pull and re-run):
 
 ```sh
-curl -fsSL <repo-url>/raw/main/waveGitEditor/install.sh | bash -s -- <repo-root-tarball-or-clone>
+git clone https://github.com/Uvindu/wave-terminal-addOns.git ~/wave-terminal-addOns
+~/wave-terminal-addOns/waveGitEditor/install.sh
 ```
 
-The simplest supported remote form clones first (upgrade = re-run):
-
-```sh
-git clone <repo-url> ~/wave-terminal-addOns && ~/wave-terminal-addOns/waveGitEditor/install.sh
-```
+The installer copies the scripts, assets and config from its own
+directory in the clone, so it cannot be piped straight from a URL
+(`curl … | bash`): there would be no package files next to it.
 
 ## What gets installed
 

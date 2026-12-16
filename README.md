@@ -11,7 +11,8 @@ Each subfolder is self-contained with its own `install.sh`.
 ## Install any package
 
 ```sh
-git clone <this-repo-url>
+git clone https://github.com/Uvindu/wave-terminal-addOns.git
+cd wave-terminal-addOns
 ./<package>/install.sh
 ```
 

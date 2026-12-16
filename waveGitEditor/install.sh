@@ -5,7 +5,10 @@
 # repo copy; lazygit config keys are merged, never duplicated).
 #
 # Usage:  ./install.sh [--uninstall] [--no-lazygit]
-#         curl -fsSL <repo>/install.sh | bash    (from repo root: bash install.sh)
+#
+# Run it from a clone of the repo: it copies bin/, share/ and config/
+# from its own directory, so piping it from a URL (curl … | bash)
+# cannot work — the package files would not be next to it.
 #
 # Installs:
 #   ~/.local/bin/{wv,wvopen,wvdiff,wvdiff-ensure}   0755
@@ -153,7 +156,7 @@ fi
 for tool in bash git python3 curl md5sum; do
     command -v "$tool" >/dev/null 2>&1 || die "$tool not found — install it and re-run"
 done
-[ -f "$PKG/bin/wvdiff" ] || die "run from the waveGitEditor repo root (bin/wvdiff missing)"
+[ -f "$PKG/bin/wvdiff" ] || die "package files not found next to install.sh (bin/wvdiff missing) — run it from a clone of the repo"
 
 if ! command -v wsh >/dev/null 2>&1 && [ ! -x "$HOME/.waveterm/bin/wsh" ]; then
     warn "wsh not found — wv needs Wave Terminal's WSL integration."
