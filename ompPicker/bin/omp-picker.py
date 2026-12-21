@@ -103,7 +103,8 @@ def _read_title_cache():
         with open(_TITLE_CACHE_PATH) as fh:
             val = json.load(fh)
         if isinstance(val, dict):
-            return val
+            # drop corrupt entries: callers assume dict values
+            return {k: v for k, v in val.items() if isinstance(v, dict)}
     except (OSError, ValueError):
         pass
     return {}
@@ -112,8 +113,11 @@ def _read_title_cache():
 def _write_title_cache(cache):
     """Persist at most the newest _TITLE_CACHE_MAX entries."""
     if len(cache) > _TITLE_CACHE_MAX:
-        newest = sorted(cache.items(),
-                        key=lambda kv: -kv[1].get("seen", 0))[:_TITLE_CACHE_MAX]
+        newest = sorted(
+            cache.items(),
+            key=lambda kv: -(kv[1].get("seen", 0)
+                             if isinstance(kv[1].get("seen"), (int, float))
+                             else 0))[:_TITLE_CACHE_MAX]
         cache = dict(newest)
     tmp = _TITLE_CACHE_PATH + ".tmp"
     try:
@@ -134,7 +138,9 @@ def _scan_title_records(fh):
             rec = json.loads(line)
         except ValueError:
             continue
-        if rec.get("type") in ("title", "title_change") and rec.get("title"):
+        if isinstance(rec, dict) \
+                and rec.get("type") in ("title", "title_change") \
+                and isinstance(rec.get("title"), str) and rec["title"]:
             title = rec["title"]
     return title
 
@@ -150,12 +156,17 @@ def _current_title(path, size, head_title, cache):
     displayed titles fresh as omp re-titles long-running sessions.
     """
     entry = cache.get(path)
+    if not isinstance(entry, dict):
+        entry = None
     if entry and entry.get("offset") == size:
-        return entry.get("title") or head_title
+        cached = entry.get("title")
+        return cached if isinstance(cached, str) and cached else head_title
     title = head_title
     try:
         with open(path, "rb") as fh:
             start = entry.get("offset", 0) if entry else 0
+            if not isinstance(start, int) or start < 0:
+                start = 0  # corrupt cache entry: rescan from the top
             if start > size:
                 start = 0  # truncated/rewritten file: rescan from the top
             fh.seek(start)
@@ -163,7 +174,9 @@ def _current_title(path, size, head_title, cache):
             if scanned or start == 0:
                 title = scanned or head_title
             elif entry:
-                title = entry.get("title") or head_title
+                cached = entry.get("title")
+                title = cached if isinstance(cached, str) and cached \
+                    else head_title
     except OSError:
         return head_title
     cache[path] = {"offset": size, "title": title,
@@ -190,7 +203,7 @@ def _tail_max_ts(path, size):
                     rec = json.loads(line)
                 except ValueError:
                     continue
-                ts = rec.get("timestamp")
+                ts = rec.get("timestamp") if isinstance(rec, dict) else None
                 if isinstance(ts, str) and ts > last_iso:
                     last_iso = ts
     except OSError:
@@ -230,24 +243,21 @@ def parse_session(path, _title_cache=None):
                     rec = json.loads(line)
                 except json.JSONDecodeError:
                     continue
+                if not isinstance(rec, dict):
+                    continue  # valid JSON but not a record: skip, don't die
                 rtype = rec.get("type")
                 if rtype == "session":
-                    sid = rec.get("id") or ""
-                    if rec.get("title"):
+                    sid = rec.get("id") if isinstance(rec.get("id"), str) else ""
+                    if isinstance(rec.get("title"), str) and rec["title"]:
                         title = rec["title"]
-                    cwd = rec.get("cwd") or ""
+                    cwd = rec.get("cwd") \
+                        if isinstance(rec.get("cwd"), str) else ""
                 elif rtype == "message":
                     msg = rec.get("message")
                     if not isinstance(msg, dict):
                         continue
                     role = msg.get("role")
-                    content = msg.get("content")
-                    text = ""
-                    if isinstance(content, list):
-                        for part in content:
-                            if isinstance(part, dict) and part.get("type") == "text":
-                                text += part.get("text", "")
-                    text = text.strip()
+                    text = _user_text(msg)
                     if role == "user" and text:
                         if first_user is None:
                             first_user = text
@@ -506,7 +516,7 @@ def fork_brief(path, fork_ts, max_words=5, max_chars=32):
                     rec = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                ts = rec.get("timestamp")
+                ts = rec.get("timestamp") if isinstance(rec, dict) else None
                 if not (isinstance(ts, str) and ts > fork_ts):
                     continue
                 if rec.get("type") != "message":
@@ -562,8 +572,9 @@ def _user_text(msg):
     content = msg.get("content")
     if isinstance(content, list):
         for part in content:
-            if isinstance(part, dict) and part.get("type") == "text":
-                text += part.get("text", "")
+            if isinstance(part, dict) and part.get("type") == "text" \
+                    and isinstance(part.get("text"), str):
+                text += part["text"]
     return text.strip()
 
 
@@ -682,10 +693,11 @@ def _session_exit_time(path):
                     rec = json.loads(line)
                 except ValueError:
                     continue
-                if (rec.get("type") == "custom"
+                if (isinstance(rec, dict)
+                        and rec.get("type") == "custom"
                         and rec.get("customType") == "session_exit"):
                     ts = rec.get("timestamp")
-                    if ts:
+                    if isinstance(ts, str) and ts:
                         last = ts
     except OSError:
         return None
