@@ -7,11 +7,15 @@ has no side effects (main() only runs under __main__), and every test
 passes an explicit title cache / temp file so nothing under ~/.waveterm
 or ~/.omp is read or written.
 """
+import contextlib
 import importlib.util
+import io
 import json
 import os
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PICKER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       "..", "bin", "omp-picker.py")
@@ -123,6 +127,64 @@ class SessionExitTimeTest(unittest.TestCase):
                  "timestamp": "2026-01-02T03:04:05Z"},
             ])
             self.assertIsNotNone(picker._session_exit_time(path))
+
+
+class CliArgsTest(unittest.TestCase):
+    def run_main(self, argv):
+        # load_rows is the first thing the interactive picker path (and
+        # --list) touches; failing loudly there proves a rejected argv
+        # never falls through to the picker.
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "argv", ["omp-picker.py"] + argv), \
+                mock.patch.object(
+                    picker, "load_rows",
+                    side_effect=AssertionError("picker/list reached")), \
+                contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            picker.main()
+        return out.getvalue(), err.getvalue()
+
+    def test_unknown_or_malformed_args_are_usage_errors(self):
+        for argv in (["--bogus"], ["positional"], ["--raw"],
+                     ["--star-toggle"], ["--rename"],
+                     ["--list", "--bogus"], ["--header", "extra"],
+                     ["--fork", "/tmp/a.jsonl", "extra"], ["--delete"]):
+            with self.subTest(argv=argv):
+                with self.assertRaises(SystemExit) as cm:
+                    self.run_main(argv)
+                self.assertEqual(cm.exception.code, 2)
+
+    def test_usage_error_goes_to_stderr(self):
+        err = io.StringIO()
+        with mock.patch.object(sys, "argv", ["omp-picker.py", "--bogus"]), \
+                contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit):
+                picker.main()
+        self.assertIn("unrecognized arguments: --bogus", err.getvalue())
+        self.assertIn("usage: omp-picker.py", err.getvalue())
+
+    def test_help_prints_usage_without_opening_picker(self):
+        for argv in (["-h"], ["--help"]):
+            out, err = self.run_main(argv)
+            self.assertIn("usage: omp-picker.py", out)
+            self.assertEqual(err, "")
+
+    def test_known_modes_still_dispatch(self):
+        # The exact forms the fzf binds and install.sh use must keep
+        # working under the strict validation.
+        with mock.patch.object(sys, "argv",
+                               ["omp-picker.py", "--sort-next"]), \
+                mock.patch.object(picker, "sort_next") as sort_next:
+            picker.main()
+        sort_next.assert_called_once_with()
+
+        with mock.patch.object(sys, "argv",
+                               ["omp-picker.py", "--delete",
+                                "/tmp/a.jsonl", "/tmp/b.jsonl"]), \
+                mock.patch.object(picker, "delete_session",
+                                  return_value=("ok", None)) as delete:
+            picker.main()
+        self.assertEqual(delete.call_count, 2)
 
 
 if __name__ == "__main__":

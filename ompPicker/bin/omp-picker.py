@@ -11,6 +11,11 @@ Modes:
   --undo             restore the newest trash entry to its original path
   --rename P        interactively rename the picker title of session P
   --fork P          copy session P to a new id in the same dir and resume it
+  --project-toggle  cycle the project filter (fzf ctrl-p)
+  --resume-tab P    resume session P in a new Wave tab (fzf alt-enter)
+  --cleanup         prompt to trash conversations untouched for a while
+  --prune-trash     permanently drop trash older than the keep window
+  -h, --help        print this usage summary and exit
 
 Sessions live under ~/.omp/agent/sessions/<slugified-cwd>/*.jsonl, one JSON
 object per line. Only real LLM conversations are listed: the file must
@@ -1466,8 +1471,62 @@ def resume_tab(path):
 
 # --------------------------------------------------------------------- main
 
+USAGE = """\
+usage: omp-picker.py [mode]
+
+Modes:
+  (no args)          interactive fzf picker
+  --list [--raw]     print the listing; --raw = fzf feed lines
+  --header           print the fzf header
+  --sort-next        cycle sort mode
+  --project-toggle   cycle the project filter
+  --star-toggle P    star/unstar the session at path P
+  --delete P [P...]  move session file(s) to the omp trash
+  --undo             restore the newest trash entry
+  --rename P         interactively rename the picker title of session P
+  --fork P           copy session P to a new id and resume it
+  --resume-tab P     resume session P in a new Wave tab
+  --cleanup          prompt to trash long-untouched conversations
+  --prune-trash      permanently drop old trash
+  -h, --help         print this usage summary and exit"""
+
+# Modes taking no further argument, and modes taking exactly one path.
+# --list [--raw] and --delete P [P...] are checked separately below.
+_NO_ARG_MODES = frozenset({"--header", "--sort-next", "--project-toggle",
+                           "--undo", "--cleanup", "--prune-trash"})
+_PATH_MODES = frozenset({"--star-toggle", "--rename", "--fork",
+                         "--resume-tab"})
+
+
+def _valid_argv(argv):
+    """True only for the exact argument forms main() dispatches on.
+
+    Anything else (a typo'd flag, a missing path, stray extra arguments)
+    must be a usage error: falling through would open the interactive
+    picker, which in an fzf execute-silent child or a script looks like
+    a hang instead of a mistake.
+    """
+    if not argv:
+        return True
+    if argv in (["--list"], ["--list", "--raw"]):
+        return True
+    if len(argv) == 1 and argv[0] in _NO_ARG_MODES:
+        return True
+    if len(argv) == 2 and argv[0] in _PATH_MODES:
+        return True
+    return argv[0] == "--delete" and len(argv) > 1
+
+
 def main():
     argv = sys.argv[1:]
+    if argv in (["-h"], ["--help"]):
+        print(USAGE)
+        return
+    if not _valid_argv(argv):
+        print(f"omp-picker.py: unrecognized arguments: {' '.join(argv)}",
+              file=sys.stderr)
+        print(USAGE, file=sys.stderr)
+        sys.exit(2)
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     if argv and argv[0] == "--list":
         raw = "--raw" in argv[1:]
